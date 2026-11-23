@@ -1,0 +1,30 @@
+.venv/
+**/.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+target/
+.idea/
+*.log
+
+# Local datasets and trained model binaries
+/data/
+/models/
+*.joblib
+
+# Python virtual environment
+ml-service/.venv/
+
+# Frontend dependencies
+frontend/node_modules/
+
+# Local backup files
+*.backup*
+
+# Generated frontend build
+frontend/dist/
