@@ -1,6 +1,18 @@
+
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
+
+const keyPath = './certs/scamshield-key.pem'
+const certPath = './certs/scamshield-cert.pem'
+
+const httpsOptions =
+  existsSync(keyPath) && existsSync(certPath)
+    ? {
+        key: readFileSync(keyPath),
+        cert: readFileSync(certPath),
+      }
+    : undefined
 
 export default defineConfig({
   plugins: [react()],
@@ -8,10 +20,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     strictPort: true,
-    https: {
-      key: readFileSync('./certs/scamshield-key.pem'),
-      cert: readFileSync('./certs/scamshield-cert.pem'),
-    },
+    https: httpsOptions,
     proxy: {
       '/ml': {
         target: 'http://127.0.0.1:8000',
