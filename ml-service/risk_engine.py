@@ -1,7 +1,6 @@
 import re
 
 
-# Explicit requests to disclose sensitive credentials.
 CREDENTIAL_REQUEST_PATTERNS = [
     r"\b(?:share|send|tell|provide|reveal|disclose|forward)\b.{0,55}\b(?:otp|one[- ]time password|upi pin|pin|cvv|cvc|password|passcode)\b",
     r"\b(?:otp|one[- ]time password|upi pin|pin|cvv|cvc|password|passcode)\b.{0,55}\b(?:share|send|tell|provide|reveal|disclose)\b",
@@ -18,6 +17,20 @@ ADVANCE_FEE_PATTERNS = [
     r"\b(?:processing fee|verification fee|unlock fee|release fee)\b.{0,60}\b(?:claim|unlock|release|receive|refund|prize)\b",
 ]
 
+CREDENTIAL_ENTRY_PATTERN = (
+    r"\b(?:enter|type|submit|provide)\b.{0,60}"
+    r"\b(?:otp|one[- ]time password|upi pin|pin|cvv|cvc|password|passcode)\b"
+)
+
+LINK_CONTEXT_PATTERN = (
+    r"\b(?:links?|urls?|websites?|webpages?|forms?|portals?)\b"
+)
+
+NEGATIVE_CREDENTIAL_ENTRY_PATTERN = (
+    r"\b(?:never|do not|don't|dont|avoid)\s+"
+    r"(?:ever\s+)?(?:enter|type|submit|provide)\b"
+)
+
 SUSPICIOUS_PATTERNS = [
     r"\baccount\b.{0,35}\b(?:blocked|suspended|restricted|verification|required|locked)\b",
     r"\b(?:verify|verification|update)\b.{0,45}\b(?:account|kyc|bank|payment|details)\b",
@@ -29,10 +42,9 @@ SUSPICIOUS_PATTERNS = [
     r"\b(?:urgent|immediately|expires today|act now)\b",
 ]
 
-# These patterns represent ordinary notifications or explicit safety advice.
-# They reduce text-only false positives, but never override strong fraud
-# indicators or a URL independently classified as Fraud.
 LEGITIMATE_PATTERNS = [
+    # SAFE_CREDENTIAL_WARNING
+    r"\b(?:never|do not|don\'t|dont|avoid)\s+(?:ever\s+)?(?:enter|type|submit|provide)\b.{0,100}\b(?:otp|one[- ]time password|upi pin|pin|cvv|cvc|password|passcode)\b.{0,100}\b(?:links?|urls?|messages?|sms)\b",
     r"\bvisit our\b.{0,50}\brepository\b",
     r"\bsalary\b.{0,45}\bcredited\b",
     r"\b(?:bank )?statement\b.{0,45}\b(?:ready|available)\b",
@@ -53,26 +65,45 @@ LEGITIMATE_PATTERNS = [
 
 
 def matches_any(text, patterns):
-    return any(re.search(pattern, text, re.IGNORECASE) for pattern in patterns)
+    return any(
+        re.search(pattern, text, re.IGNORECASE)
+        for pattern in patterns
+    )
+
+
+def has_credential_entry_through_link(text):
+    sentences = re.split(r"[.!?;\n]+", text)
+
+    for sentence in sentences:
+        has_entry = bool(
+            re.search(CREDENTIAL_ENTRY_PATTERN, sentence, re.IGNORECASE)
+        )
+        has_link = bool(
+            re.search(LINK_CONTEXT_PATTERN, sentence, re.IGNORECASE)
+        )
+        is_warning = bool(
+            re.search(
+                NEGATIVE_CREDENTIAL_ENTRY_PATTERN,
+                sentence,
+                re.IGNORECASE
+            )
+        )
+
+        if has_entry and has_link and not is_warning:
+            return True
+
+    return False
 
 
 def assess_text_risk(message, model_risk):
-    """
-    Convert the text model's probability into an explainable risk estimate.
-
-    The ML probability remains available separately.
-    Rules adjust the final text risk; they do not change model weights.
-    """
     text = str(message or "").lower()
     risk = float(model_risk)
     signals = []
 
-    # Recognize safety warnings such as "Never share this OTP".
-    # Ignore an OTP safety warning such as: Never share this code.
     safe_otp_warning = (
-        bool(re.search(r'\botp\b', text, re.IGNORECASE))
+        bool(re.search(r"\botp\b", text, re.IGNORECASE))
         and bool(re.search(
-            r'\b(?:never|do not|don\'t|dont)\s+(?:ever\s+)?share\b',
+            r"\b(?:never|do not|don't|dont)\s+(?:ever\s+)?share\b",
             text,
             re.IGNORECASE
         ))
@@ -82,13 +113,18 @@ def assess_text_risk(message, model_risk):
         matches_any(text, CREDENTIAL_REQUEST_PATTERNS)
         and not safe_otp_warning
     )
+
+    credential_entry_through_link = has_credential_entry_through_link(text)
     remote_access = matches_any(text, REMOTE_ACCESS_PATTERNS)
     advance_fee = matches_any(text, ADVANCE_FEE_PATTERNS)
 
-    # Strong fraud indicators take priority over ordinary wording.
     if credential_request:
         risk = max(risk, 88)
         signals.append("Request to disclose sensitive credentials")
+
+    if credential_entry_through_link:
+        risk = max(risk, 88)
+        signals.append("Credential entry requested through a link")
 
     if remote_access:
         risk = max(risk, 90)
@@ -98,15 +134,20 @@ def assess_text_risk(message, model_risk):
         risk = max(risk, 85)
         signals.append("Possible advance-fee scam")
 
-    strong_fraud = credential_request or remote_access or advance_fee
+    strong_fraud = (
+        credential_request
+        or credential_entry_through_link
+        or remote_access
+        or advance_fee
+    )
 
     if not strong_fraud:
         if matches_any(text, LEGITIMATE_PATTERNS):
             risk = min(risk, 25)
-            signals.append("Recognized ordinary notification or marketing wording")
-
+            signals.append(
+                "Recognized ordinary notification or marketing wording"
+            )
         elif matches_any(text, SUSPICIOUS_PATTERNS):
-            # Keep ambiguous notifications in the review category.
             risk = min(max(risk, 40), 65)
             signals.append("Requires manual review")
 

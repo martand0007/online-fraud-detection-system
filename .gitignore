@@ -28,3 +28,9 @@ frontend/node_modules/
 
 # Generated frontend build
 frontend/dist/
+
+# Temporary source snapshots
+*.before-*
+
+# Temporary source snapshots with underscore suffix
+*.before_*

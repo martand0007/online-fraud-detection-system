@@ -13,7 +13,12 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/fraud/history")
-@CrossOrigin(origins = "http://localhost:5173")
+@CrossOrigin(origins = {
+        "http://localhost:5173",
+        "https://localhost:5173",
+        "http://192.168.1.47:5173",
+        "https://192.168.1.47:5173"
+})
 public class FraudHistoryController {
 
     private final FraudAnalysisHistoryService historyService;

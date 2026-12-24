@@ -215,9 +215,33 @@ public class GmailOAuthService {
         if (response.statusCode() < 200
                 || response.statusCode() >= 300) {
 
+            String errorCode = "unknown";
+            String errorDescription = "No description";
+
+            try {
+                Map<String, Object> errorResponse = objectMapper.readValue(
+                        response.body(),
+                        new TypeReference<Map<String, Object>>() {}
+                );
+
+                errorCode = String.valueOf(
+                        errorResponse.getOrDefault("error", "unknown")
+                );
+
+                errorDescription = String.valueOf(
+                        errorResponse.getOrDefault(
+                                "error_description", "No description"
+                        )
+                );
+            } catch (Exception ignored) {
+                // Do not log the raw response body.
+            }
+
             throw new IllegalStateException(
                     "Google OAuth request failed with HTTP "
                             + response.statusCode()
+                            + " (" + errorCode + "): "
+                            + errorDescription
             );
         }
 

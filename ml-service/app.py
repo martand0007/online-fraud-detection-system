@@ -1,9 +1,12 @@
 from pathlib import Path
 import re
 import joblib
+import tempfile
+import os
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, UploadFile, File, HTTPException
 from pydantic import BaseModel
+from faster_whisper import WhisperModel
 
 from hybrid_url_detection import detect_url
 from risk_engine import assess_text_risk
@@ -15,6 +18,7 @@ MODELS = ROOT / "models"
 app = FastAPI(title="Fraud Detection ML Service", version="2.1.0")
 
 text_model = None
+whisper_model = None
 
 
 class TextRequest(BaseModel):
@@ -80,6 +84,77 @@ def predict_text_risk(text: str):
         "classification": assessment["classification"],
         "riskSignals": assessment["signals"]
     }
+
+
+
+
+def get_whisper_model():
+    global whisper_model
+
+    if whisper_model is None:
+        print("[Whisper] Loading multilingual base model...")
+        whisper_model = WhisperModel(
+            "base",
+            device="cpu",
+            compute_type="int8"
+        )
+        print("[Whisper] Model loaded successfully.")
+
+    return whisper_model
+
+
+@app.post("/transcribe")
+async def transcribe_audio(audio: UploadFile = File(...)):
+    audio_bytes = await audio.read()
+
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio file")
+
+    suffix = Path(audio.filename or "audio.webm").suffix.lower()
+
+    if suffix not in {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".mp4"}:
+        suffix = ".webm"
+
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            suffix=suffix,
+            delete=False
+        ) as temp_file:
+            temp_file.write(audio_bytes)
+            temp_path = temp_file.name
+
+        model = get_whisper_model()
+
+        segments, info = model.transcribe(
+            temp_path,
+            beam_size=1,
+            vad_filter=True
+        )
+
+        transcript = " ".join(
+            segment.text.strip()
+            for segment in segments
+        ).strip()
+
+        return {
+            "transcript": transcript,
+            "language": info.language,
+            "languageProbability": round(info.language_probability, 3),
+            "duration": round(info.duration, 2)
+        }
+
+    except Exception as exc:
+        print("[Whisper] Transcription error:", str(exc))
+        raise HTTPException(
+            status_code=500,
+            detail="Audio transcription failed"
+        )
+
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @app.get("/health")

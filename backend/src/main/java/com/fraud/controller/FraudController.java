@@ -14,7 +14,12 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/fraud")
-@CrossOrigin(origins = "http://localhost:5173")
+@CrossOrigin(origins = {
+        "http://localhost:5173",
+        "https://localhost:5173",
+        "http://192.168.1.47:5173",
+        "https://192.168.1.47:5173"
+})
 public class FraudController {
 
     private final FraudService fraud;
@@ -106,6 +111,26 @@ public class FraudController {
                 req.direction(),
                 result
         );
+
+        return result;
+    }
+
+    // Live Call Transcript Analysis (does not save each chunk to History)
+    @PostMapping("/call/live")
+    public Map<String, Object> liveCall(@RequestBody CallRequest req) {
+
+        if (req.transcript() == null || req.transcript().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Transcript cannot be empty"
+            );
+        }
+
+        Map<String, Object> result =
+                fraud.analyzeText(req.transcript());
+
+        result.put("channel", "CALL");
+        result.put("live", true);
 
         return result;
     }
